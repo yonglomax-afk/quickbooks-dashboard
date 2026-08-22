@@ -1280,8 +1280,63 @@
 
   <script>
     const SERVER = 'https://script.google.com/macros/s/AKfycbyVqv6NObgmmQg1Z4-go1JnaFYJrQHcaedCUwfrPhzLg7IBDllQlujIxTPIQ-4BWSpZ/exec';
+    const PIVOT_URL = 'http://localhost:4000/api/save-pivots';
     let currentDate = todayStr();
     let allData = {};
+
+    // ── PIVOT TABLES ─────────────────────────────────────────────────────────
+    // Single source of truth for all charts. Call buildPivots() whenever raw
+    // data changes (shift inputs, production inputs, inventory updates).
+    // Charts read from pivots — never from DOM inputs or raw arrays directly.
+    const pivots = {};
+
+    function buildPivots() {
+      // Pivot 1 — Shift totals → "Parts Produced by Shift" + "Scrap by Shift" charts
+      pivots.shifts = { s1: 0, sc1: 0, s2: 0, sc2: 0 };
+      CUST_PARTS.forEach(c => {
+        c.parts.forEach((_, i) => {
+          pivots.shifts.s1  += parseInt(document.getElementById(`s1-${c.id}-${i}`)?.value)  || 0;
+          pivots.shifts.sc1 += parseInt(document.getElementById(`sc1-${c.id}-${i}`)?.value) || 0;
+          pivots.shifts.s2  += parseInt(document.getElementById(`s2-${c.id}-${i}`)?.value)  || 0;
+          pivots.shifts.sc2 += parseInt(document.getElementById(`sc2-${c.id}-${i}`)?.value) || 0;
+        });
+      });
+
+      // Pivot 2 — Production by customer × part → customer bar charts + summary cards
+      pivots.production = {};
+      CUST_PARTS.forEach(c => {
+        const parts = c.parts.map((part, i) => {
+          const produced = getPartField(c.id, i, 'produced');
+          const target   = getPartField(c.id, i, 'target');
+          const scrap    = getPartField(c.id, i, 'scrap');
+          return { part, produced, target, scrap, missing: Math.max(0, target - produced) };
+        });
+        pivots.production[c.id] = {
+          label:    c.label,
+          color:    c.color,
+          produced: parts.reduce((s, p) => s + p.produced, 0),
+          target:   parts.reduce((s, p) => s + p.target,   0),
+          scrap:    parts.reduce((s, p) => s + p.scrap,    0),
+          parts
+        };
+      });
+
+      // Pivot 3 — Inventory aggregations → all 4 inventory charts
+      // Guard: inventory array may not exist yet on very first call
+      if (typeof inventory !== 'undefined' && Array.isArray(inventory)) {
+        pivots.inventory = { byLocation: {}, statusCounts: { ok: 0, low: 0, critical: 0 } };
+        inventory.forEach(item => {
+          const loc = item.loc || 'Unassigned';
+          pivots.inventory.byLocation[loc] = (pivots.inventory.byLocation[loc] || 0) + item.qty;
+          const isOut = item.min > 0 && item.qty === 0;
+          const isLow = item.min > 0 && item.qty > 0 && item.qty <= item.min;
+          if (isOut)      pivots.inventory.statusCounts.critical++;
+          else if (isLow) pivots.inventory.statusCounts.low++;
+          else            pivots.inventory.statusCounts.ok++;
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────────
 
     const CUST_PARTS = [
       { id: 'honda', label: 'HONDA', color: '#ea580c', parts: ['HEADBOARD','HOOD','LH SIDE','RH SIDE'] },
@@ -1367,6 +1422,7 @@
 
     /* ── SHIFT COMPARISON ── */
     function calcShifts() {
+      buildPivots(); // refresh all pivot tables before any chart reads them
       let s1Grand = 0, sc1Grand = 0, s2Grand = 0, sc2Grand = 0, missingGrand = 0;
 
       CUST_PARTS.forEach(c => {
@@ -1399,8 +1455,9 @@
       if (el('comb-scrap'))   el('comb-scrap').textContent   = sc1Grand + sc2Grand;
       if (el('comb-missing')) el('comb-missing').textContent = missingGrand || '—';
 
-      updateShiftPie(s1Grand, s2Grand);
-      updateScrapPie(sc1Grand, sc2Grand);
+      // Charts read from Pivot 1 — not from local loop variables
+      updateShiftPie(pivots.shifts.s1, pivots.shifts.s2);
+      updateScrapPie(pivots.shifts.sc1, pivots.shifts.sc2);
 
       const totalScrap = sc1Grand + sc2Grand;
       const scrapEl = document.getElementById('sumScrap');
@@ -1521,9 +1578,11 @@
 
     function renderCustChart(c) {
       destroyCustChart(c.id);
-      const labels = c.parts;
-      const produced = c.parts.map((_, i) => getPartField(c.id, i, 'produced'));
-      const needed   = c.parts.map((_, i) => Math.max(0, getPartField(c.id, i, 'target') - getPartField(c.id, i, 'produced')));
+      // Read from Pivot 2 — production by customer × part
+      const pivot    = pivots.production?.[c.id];
+      const labels   = pivot ? pivot.parts.map(p => p.part)     : c.parts;
+      const produced = pivot ? pivot.parts.map(p => p.produced)  : c.parts.map((_, i) => getPartField(c.id, i, 'produced'));
+      const needed   = pivot ? pivot.parts.map(p => p.missing)   : c.parts.map((_, i) => Math.max(0, getPartField(c.id, i, 'target') - getPartField(c.id, i, 'produced')));
       custCharts[c.id] = new Chart(document.getElementById('chart-' + c.id), {
         type: 'bar',
         data: {
@@ -1542,6 +1601,7 @@
     }
 
     function onPartInput(custId) {
+      buildPivots(); // rebuild Pivot 2 so renderCustChart reads fresh data
       const c = CUST_PARTS.find(c => c.id === custId);
       let tp = 0, tt = 0, ts = 0;
       c.parts.forEach((_, i) => {
@@ -1586,10 +1646,12 @@
     }
 
     function updateSummary() {
+      // Read from Pivot 2 — avoids re-scanning all DOM inputs
       let totalProd = 0, totalTgt = 0, onTrack = 0;
       CUST_PARTS.forEach(c => {
-        let cp = 0, ct = 0;
-        c.parts.forEach((_, i) => { cp += getPartField(c.id, i, 'produced'); ct += getPartField(c.id, i, 'target'); });
+        const p = pivots.production?.[c.id];
+        const cp = p ? p.produced : 0;
+        const ct = p ? p.target   : 0;
         totalProd += cp; totalTgt += ct;
         if (ct > 0 && cp / ct >= 0.8) onTrack++;
       });
@@ -1631,12 +1693,31 @@
         });
       });
       await pushData();
+      pushPivotsToSheets(); // write pivot tables to Google Sheets (fire-and-forget)
       renderHistory();
       renderOverview();
       ['toast','toast-honda','toast-volvo','toast-gm','toast-ford'].forEach(id => {
         const t = document.getElementById(id);
         if (t) { t.textContent = '✅ Saved!'; t.classList.add('show'); setTimeout(()=>{ t.classList.remove('show'); t.textContent=''; }, 2000); }
       });
+    }
+
+    function pushPivotsToSheets() {
+      if (!PIVOT_URL) return;
+      buildPivots();
+      fetch(PIVOT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date:       currentDate,
+          shifts:     pivots.shifts,
+          production: pivots.production,
+          inventory:  typeof inventory !== 'undefined' ? inventory : []
+        })
+      })
+      .then(r => r.json())
+      .then(d => { if (d.success) console.log('[pivots] Saved locally:', d.files); })
+      .catch(() => {}); // silent fail — pivot push is non-critical
     }
 
     function shiftDate(delta) {
@@ -1803,6 +1884,7 @@
 
     function renderInventoryCharts() {
       if (!inventory.length) return;
+      buildPivots(); // rebuild Pivot 3 before any inventory chart reads it
 
       const labels = inventory.map(i => i.name.length > 12 ? i.name.slice(0,12)+'…' : i.name);
 
@@ -1824,17 +1906,15 @@
         }
       });
 
-      /* 2. BAR – Stock by Location (horizontal) */
+      /* 2. BAR – Stock by Location (horizontal) — reads from Pivot 3 */
       destroyChart('stockStatus');
-      const locMap = {};
-      inventory.forEach(i => { const l = i.loc || 'Unassigned'; locMap[l] = (locMap[l] || 0) + i.qty; });
-      const locLabels = Object.keys(locMap);
+      const locLabels = Object.keys(pivots.inventory.byLocation);
       const locColors = ['#818cf8','#34d399','#fbbf24','#f87171','#60a5fa'];
       chartInstances.stockStatus = new Chart(document.getElementById('chartStockStatus'), {
         type: 'bar',
         data: {
           labels: locLabels,
-          datasets: [{ label: 'Total Qty', data: locLabels.map(l => locMap[l]), backgroundColor: locColors, borderRadius: 5 }]
+          datasets: [{ label: 'Total Qty', data: locLabels.map(l => pivots.inventory.byLocation[l]), backgroundColor: locColors, borderRadius: 5 }]
         },
         options: {
           indexAxis: 'y',
@@ -1872,11 +1952,9 @@
         }
       });
 
-      /* 4. PIE – Stock Status (OK / Low Stock / Critical) */
+      /* 4. PIE – Stock Status (OK / Low Stock / Critical) — reads from Pivot 3 */
       destroyChart('topItems');
-      const critical = inventory.filter(i => i.min > 0 && i.qty === 0).length;
-      const low      = inventory.filter(i => i.min > 0 && i.qty > 0 && i.qty <= i.min).length;
-      const ok       = inventory.filter(i => i.qty > i.min || i.min === 0).length;
+      const { ok, low, critical } = pivots.inventory.statusCounts;
       chartInstances.topItems = new Chart(document.getElementById('chartTopItems'), {
         type: 'pie',
         data: {

@@ -1,6 +1,7 @@
 const express = require('express');
 const axios   = require('axios');
 const path    = require('path');
+const fs      = require('fs');
 
 const app = express();
 app.use(express.json());
@@ -1286,6 +1287,94 @@ app.post('/api/approve-expense', requireApiKey, async (req, res) => {
     console.error('Approve expense error:', e.message);
     res.status(500).json({ approved: false, error: e.message });
   }
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+//  PIVOT TABLES — saved locally to /pivots/ folder on this machine
+// ════════════════════════════════════════════════════════════════════════════
+
+const PIVOT_DIR = path.join(__dirname, 'pivots');
+if (!fs.existsSync(PIVOT_DIR)) fs.mkdirSync(PIVOT_DIR);
+
+app.post('/api/save-pivots', (req, res) => {
+  try {
+    const { date, shifts, production, inventory } = req.body;
+    if (!date || !shifts || !production) {
+      return res.status(400).json({ success: false, error: 'Missing date, shifts, or production' });
+    }
+
+    // ── Pivot 1: Shifts — one row per date ───────────────────────────────────
+    const shiftsFile = path.join(PIVOT_DIR, 'pivot_shifts.json');
+    let shiftsData = fs.existsSync(shiftsFile)
+      ? JSON.parse(fs.readFileSync(shiftsFile, 'utf8'))
+      : [];
+    shiftsData = shiftsData.filter(r => r.date !== date); // upsert
+    shiftsData.push({
+      date,
+      shift1_parts: shifts.s1  || 0,
+      shift1_scrap: shifts.sc1 || 0,
+      shift2_parts: shifts.s2  || 0,
+      shift2_scrap: shifts.sc2 || 0,
+      total_parts:  (shifts.s1  || 0) + (shifts.s2  || 0),
+      total_scrap:  (shifts.sc1 || 0) + (shifts.sc2 || 0)
+    });
+    shiftsData.sort((a, b) => a.date.localeCompare(b.date));
+    fs.writeFileSync(shiftsFile, JSON.stringify(shiftsData, null, 2));
+
+    // ── Pivot 2: Production — one row per customer per date ──────────────────
+    const prodFile = path.join(PIVOT_DIR, 'pivot_production.json');
+    let prodData = fs.existsSync(prodFile)
+      ? JSON.parse(fs.readFileSync(prodFile, 'utf8'))
+      : [];
+    prodData = prodData.filter(r => r.date !== date); // upsert
+    Object.values(production).forEach(p => {
+      const pct    = p.target > 0 ? Math.round((p.produced / p.target) * 100) : 0;
+      const status = p.target === 0 ? 'No Target'
+                   : pct >= 100    ? 'Exceeded'
+                   : pct >= 80     ? 'On Track'
+                   :                  'Behind';
+      prodData.push({ date, customer: p.label, produced: p.produced, target: p.target, scrap: p.scrap, achievement_pct: pct, status });
+    });
+    prodData.sort((a, b) => a.date.localeCompare(b.date) || a.customer.localeCompare(b.customer));
+    fs.writeFileSync(prodFile, JSON.stringify(prodData, null, 2));
+
+    // ── Pivot 3: Inventory — always current snapshot ─────────────────────────
+    const invFile = path.join(PIVOT_DIR, 'pivot_inventory.json');
+    const invData = (inventory || []).map(item => {
+      const isOut  = item.min > 0 && item.qty === 0;
+      const isLow  = item.min > 0 && item.qty > 0 && item.qty <= item.min;
+      return {
+        snapshot_date: date,
+        item:          item.name,
+        part_number:   item.part || '',
+        qty:           item.qty,
+        min_stock:     item.min,
+        location:      item.loc || '',
+        status:        isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'OK'
+      };
+    });
+    fs.writeFileSync(invFile, JSON.stringify(invData, null, 2));
+
+    console.log(`[pivots] Saved for ${date} — shifts, ${Object.keys(production).length} customers, ${invData.length} inventory items`);
+    res.json({ success: true, date, files: ['pivot_shifts.json', 'pivot_production.json', 'pivot_inventory.json'] });
+
+  } catch (err) {
+    console.error('[pivots] Error:', err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── GET /api/pivots — read all pivot files (for external tools or reports)
+app.get('/api/pivots', (req, res) => {
+  const read = f => {
+    const p = path.join(PIVOT_DIR, f);
+    return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : [];
+  };
+  res.json({
+    shifts:     read('pivot_shifts.json'),
+    production: read('pivot_production.json'),
+    inventory:  read('pivot_inventory.json')
+  });
 });
 
 const PORT = process.env.PORT || 4000;

@@ -1,0 +1,38 @@
+[
+  {
+    "date": "2026-06-18",
+    "customer": "FORD",
+    "produced": 273,
+    "target": 320,
+    "scrap": 12,
+    "achievement_pct": 85,
+    "status": "On Track"
+  },
+  {
+    "date": "2026-06-18",
+    "customer": "GM",
+    "produced": 255,
+    "target": 280,
+    "scrap": 10,
+    "achievement_pct": 91,
+    "status": "On Track"
+  },
+  {
+    "date": "2026-06-18",
+    "customer": "HONDA",
+    "produced": 463,
+    "target": 500,
+    "scrap": 14,
+    "achievement_pct": 93,
+    "status": "On Track"
+  },
+  {
+    "date": "2026-06-18",
+    "customer": "VOLVO",
+    "produced": 372,
+    "target": 400,
+    "scrap": 13,
+    "achievement_pct": 93,
+    "status": "On Track"
+  }
+]

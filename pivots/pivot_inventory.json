@@ -1,0 +1,92 @@
+[
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Body Panels",
+    "part_number": "BP-001",
+    "qty": 120,
+    "min_stock": 50,
+    "location": "Warehouse A",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Bumpers",
+    "part_number": "BM-002",
+    "qty": 35,
+    "min_stock": 40,
+    "location": "Warehouse A",
+    "status": "Low Stock"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Doors",
+    "part_number": "DR-003",
+    "qty": 88,
+    "min_stock": 30,
+    "location": "Warehouse B",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Hoods",
+    "part_number": "HD-004",
+    "qty": 52,
+    "min_stock": 25,
+    "location": "Warehouse B",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Fenders",
+    "part_number": "FD-005",
+    "qty": 74,
+    "min_stock": 30,
+    "location": "Warehouse A",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Windshields",
+    "part_number": "WS-006",
+    "qty": 18,
+    "min_stock": 20,
+    "location": "Storage C",
+    "status": "Low Stock"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Headlights",
+    "part_number": "HL-007",
+    "qty": 96,
+    "min_stock": 40,
+    "location": "Storage C",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Tail Lights",
+    "part_number": "TL-008",
+    "qty": 110,
+    "min_stock": 40,
+    "location": "Storage C",
+    "status": "OK"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Side Mirrors",
+    "part_number": "SM-009",
+    "qty": 22,
+    "min_stock": 30,
+    "location": "Warehouse B",
+    "status": "Low Stock"
+  },
+  {
+    "snapshot_date": "2026-06-18",
+    "item": "Grilles",
+    "part_number": "GR-010",
+    "qty": 64,
+    "min_stock": 25,
+    "location": "Warehouse A",
+    "status": "OK"
+  }
+]
